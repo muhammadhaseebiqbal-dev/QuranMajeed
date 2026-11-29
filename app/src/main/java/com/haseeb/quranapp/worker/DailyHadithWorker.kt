@@ -27,6 +27,7 @@ class DailyHadithWorker(
             if (hadith != null) {
                 showNotification(applicationContext, hadith.first, hadith.second)
             }
+            com.haseeb.quranapp.widget.WidgetUpdater.updateAllWidgets(applicationContext)
             Result.success()
         } catch (e: Exception) {
             e.printStackTrace()

@@ -9,15 +9,15 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlin.math.pow
 import java.io.File
 import java.io.FileOutputStream
 import java.net.URL
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.pow
 
 data class DownloadState(
-    val progress: Float = 0f,       // 0.0 to 1.0
+    val progress: Float = 0f,
     val status: DownloadStatus = DownloadStatus.NOT_STARTED,
     val error: String? = null
 )
@@ -36,7 +36,6 @@ class SurahDownloadManager @Inject constructor(
         private const val TAG = "SurahDownloadManager"
     }
 
-    // Ayah counts for all 114 Surahs (used for global ID calculation)
     private val surahAyahCounts = intArrayOf(
         7, 286, 200, 176, 120, 165, 206, 75, 129, 109, 123, 111, 43, 52, 99, 128, 111, 110, 98, 135,
         112, 78, 118, 64, 77, 227, 93, 88, 69, 60, 34, 30, 73, 54, 45, 83, 182, 88, 75, 85, 54, 53,
@@ -51,9 +50,11 @@ class SurahDownloadManager @Inject constructor(
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val activeJobs = mutableMapOf<Int, Job>()
 
-
     init {
-        // Scan for already-downloaded surahs on startup
+        refreshDownloadStates()
+    }
+
+    fun refreshDownloadStates() {
         scope.launch {
             val states = mutableMapOf<Int, DownloadState>()
             for (surahId in 1..114) {
@@ -69,19 +70,20 @@ class SurahDownloadManager @Inject constructor(
         val ayahCount = surahAyahCounts.getOrElse(surahId - 1) { 0 }
         if (ayahCount == 0) return false
 
-        val audioDir = File(context.filesDir, "audio/arabic")
-        val firstGlobalId = getGlobalAyahId(surahId, 0)
+        val reciterId = userPrefs.reciterId
+        val reciterDir = File(context.filesDir, "audio/arabic/$reciterId")
+        val legacyDir = File(context.filesDir, "audio/arabic")
 
-        // Check if at least the first and last Arabic audio files exist
-        val firstFile = File(audioDir, "$firstGlobalId.mp3")
-        val lastGlobalId = getGlobalAyahId(surahId, ayahCount - 1)
-        val lastFile = File(audioDir, "$lastGlobalId.mp3")
-
-        return firstFile.exists() && lastFile.exists()
+        for (i in 0 until ayahCount) {
+            val globalId = getGlobalAyahId(surahId, i)
+            val reciterFile = File(reciterDir, "$globalId.mp3")
+            val legacyFile = File(legacyDir, "$globalId.mp3")
+            if (!reciterFile.exists() && !legacyFile.exists()) return false
+        }
+        return true
     }
 
     fun downloadSurah(surahId: Int) {
-        // Don't start if already downloading or completed
         val currentState = _downloadStates.value[surahId]
         if (currentState?.status == DownloadStatus.DOWNLOADING || currentState?.status == DownloadStatus.COMPLETED) return
 
@@ -96,14 +98,14 @@ class SurahDownloadManager @Inject constructor(
                 }
 
                 val reciterId = userPrefs.reciterId
-
-                // 1. Download Arabic audio via API
                 val arabicAudioUrls = try {
                     val response = api.getRecitationByChapter(reciterId, surahId)
                     response.audio_files.map { file ->
-                        if (file.url.startsWith("http")) file.url
-                        else if (file.url.startsWith("//")) "https:" + file.url
-                        else "https://audio.qurancdn.com/" + file.url
+                        when {
+                            file.url.startsWith("http") -> file.url
+                            file.url.startsWith("//") -> "https:" + file.url
+                            else -> "https://audio.qurancdn.com/" + file.url
+                        }
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to get audio URLs for Surah $surahId", e)
@@ -111,12 +113,14 @@ class SurahDownloadManager @Inject constructor(
                     return@launch
                 }
 
-                // Total items: Arabic audio + EN audio + UR audio
-                val totalItems = ayahCount * 3
+                val includeTranslationAudio = userPrefs.playWithTranslation
+                val edition = com.haseeb.quranapp.util.TranslationAudioHelper.resolve(userPrefs)
+                val transEdition = edition.identifier
+                val transBitrate = edition.bitrate
+                val totalItems = if (includeTranslationAudio) ayahCount * 2 else ayahCount
                 var completed = 0
 
-                // Download Arabic audio
-                val arabicDir = File(context.filesDir, "audio/arabic")
+                val arabicDir = File(context.filesDir, "audio/arabic/$reciterId")
                 arabicDir.mkdirs()
 
                 for (i in 0 until ayahCount) {
@@ -124,50 +128,31 @@ class SurahDownloadManager @Inject constructor(
                     val globalId = getGlobalAyahId(surahId, i)
                     val targetFile = File(arabicDir, "$globalId.mp3")
                     if (!targetFile.exists() && i < arabicAudioUrls.size) {
-                        downloadFile(arabicAudioUrls[i], targetFile)
+                        downloadFileWithRetry(arabicAudioUrls[i], targetFile)
                     }
                     completed++
                     updateState(surahId, DownloadState(progress = completed.toFloat() / totalItems, status = DownloadStatus.DOWNLOADING))
                 }
 
-                // 2. Download English translation audio
-                val enDir = File(context.filesDir, "audio/en.walk")
-                enDir.mkdirs()
-                for (i in 0 until ayahCount) {
-                    if (!isActive) return@launch
-                    val globalId = getGlobalAyahId(surahId, i)
-                    val targetFile = File(enDir, "$globalId.mp3")
-                    if (!targetFile.exists()) {
-                        val url = "https://cdn.islamic.network/quran/audio/192/en.walk/$globalId.mp3"
-                        try { downloadFileWithRetry(url, targetFile) } catch (e: Exception) {
-                            Log.w(TAG, "EN audio $globalId failed after retries: ${e.message}")
+                if (includeTranslationAudio) {
+                    val transDir = File(context.filesDir, "audio/$transEdition")
+                    transDir.mkdirs()
+                    for (i in 0 until ayahCount) {
+                        if (!isActive) return@launch
+                        val globalId = getGlobalAyahId(surahId, i)
+                        val targetFile = File(transDir, "$globalId.mp3")
+                        if (!targetFile.exists()) {
+                            val url = "https://cdn.islamic.network/quran/audio/$transBitrate/$transEdition/$globalId.mp3"
+                            try { downloadFileWithRetry(url, targetFile) } catch (e: Exception) {
+                                Log.w(TAG, "$transEdition audio $globalId failed: ${e.message}")
+                            }
                         }
+                        completed++
+                        updateState(surahId, DownloadState(progress = completed.toFloat() / totalItems, status = DownloadStatus.DOWNLOADING))
                     }
-                    completed++
-                    updateState(surahId, DownloadState(progress = completed.toFloat() / totalItems, status = DownloadStatus.DOWNLOADING))
                 }
-
-                // 3. Download Urdu translation audio
-                val urDir = File(context.filesDir, "audio/ur.khan")
-                urDir.mkdirs()
-                for (i in 0 until ayahCount) {
-                    if (!isActive) return@launch
-                    val globalId = getGlobalAyahId(surahId, i)
-                    val targetFile = File(urDir, "$globalId.mp3")
-                    if (!targetFile.exists()) {
-                        val url = "https://cdn.islamic.network/quran/audio/64/ur.khan/$globalId.mp3"
-                        try { downloadFileWithRetry(url, targetFile) } catch (e: Exception) {
-                            Log.w(TAG, "UR audio $globalId failed after retries: ${e.message}")
-                        }
-                    }
-                    completed++
-                    updateState(surahId, DownloadState(progress = completed.toFloat() / totalItems, status = DownloadStatus.DOWNLOADING))
-                }
-
 
                 updateState(surahId, DownloadState(progress = 1f, status = DownloadStatus.COMPLETED))
-                Log.d(TAG, "Surah $surahId download complete!")
-
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -185,33 +170,30 @@ class SurahDownloadManager @Inject constructor(
         updateState(surahId, DownloadState(status = DownloadStatus.NOT_STARTED))
     }
 
-
-    /** Get the local cached file path for an Arabic audio ayah, or null if not cached */
     fun getCachedArabicAudio(globalAyahId: Int): File? {
-        val file = File(context.filesDir, "audio/arabic/$globalAyahId.mp3")
-        return if (file.exists()) file else null
+        val reciterId = userPrefs.reciterId
+        val reciterFile = File(context.filesDir, "audio/arabic/$reciterId/$globalAyahId.mp3")
+        if (reciterFile.exists()) return reciterFile
+        val legacyFile = File(context.filesDir, "audio/arabic/$globalAyahId.mp3")
+        return if (legacyFile.exists()) legacyFile else null
     }
 
-    /** Get the local cached file path for a translation audio ayah, or null if not cached */
     fun getCachedTranslationAudio(langCode: String, globalAyahId: Int): File? {
         val file = File(context.filesDir, "audio/$langCode/$globalAyahId.mp3")
         return if (file.exists()) file else null
     }
-
 
     private suspend fun downloadFileWithRetry(urlStr: String, targetFile: File, maxRetries: Int = 3) {
         var lastException: Exception? = null
         for (attempt in 1..maxRetries) {
             try {
                 downloadFile(urlStr, targetFile)
-                return // Success
+                return
             } catch (e: Exception) {
                 lastException = e
-                // Delete partial file if it exists
                 if (targetFile.exists()) targetFile.delete()
                 if (attempt < maxRetries) {
-                    val delayMs = (1000L * 2.0.pow(attempt - 1)).toLong() // 1s, 2s, 4s
-                    Log.w(TAG, "Download attempt $attempt/$maxRetries failed for $urlStr, retrying in ${delayMs}ms")
+                    val delayMs = (1000L * 2.0.pow(attempt - 1)).toLong()
                     delay(delayMs)
                 }
             }
@@ -226,11 +208,8 @@ class SurahDownloadManager @Inject constructor(
         connection.readTimeout = 30000
         connection.connect()
 
-        val inputStream = connection.getInputStream()
-        val outputStream = FileOutputStream(targetFile)
-
-        inputStream.use { input ->
-            outputStream.use { output ->
+        connection.getInputStream().use { input ->
+            FileOutputStream(targetFile).use { output ->
                 input.copyTo(output, bufferSize = 8192)
             }
         }

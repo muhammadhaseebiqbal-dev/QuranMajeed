@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".QuranApp"
@@ -21,7 +22,7 @@
         android:theme="@style/Theme.QuranApp"
         android:enableOnBackInvokedCallback="true"
         tools:targetApi="33">
-        
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -31,9 +32,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        
-        <!-- Service for Audio Playback -->
-        <service 
+
+        <service
             android:name=".service.AudioService"
             android:foregroundServiceType="mediaPlayback"
             android:exported="true">
@@ -41,17 +41,65 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
-        <!-- Daily Hadith Widget -->
+
+        <!-- 4 Crucial Material 3 Expressive Glance Widgets -->
         <receiver
-            android:name=".widget.DailyHadithWidget"
-            android:exported="true">
+            android:name=".widget.PrayerScheduleWidgetReceiver"
+            android:exported="true"
+            android:label="Prayer Times &amp; Countdown">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/daily_hadith_widget_info" />
+                android:resource="@xml/prayer_schedule_widget_info" />
         </receiver>
+
+        <receiver
+            android:name=".widget.DailyAyahWidgetReceiver"
+            android:exported="true"
+            android:label="Daily Ayah &amp; Reflection">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/daily_ayah_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.DailyHadithGlanceWidgetReceiver"
+            android:exported="true"
+            android:label="Daily Hadith">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/daily_hadith_glance_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.IslamicDashboardWidgetReceiver"
+            android:exported="true"
+            android:label="Islamic Hub &amp; Resume">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/islamic_dashboard_widget_info" />
+        </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
     </application>
 

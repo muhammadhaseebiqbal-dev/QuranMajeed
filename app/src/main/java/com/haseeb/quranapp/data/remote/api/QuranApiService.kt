@@ -32,6 +32,9 @@ interface QuranApiService {
         @retrofit2.http.Path("chapterId") chapterId: Int
     ): com.haseeb.quranapp.data.remote.dto.TafsirChapterResponse
 
+    @GET("v4/resources/tafsirs")
+    suspend fun getTafsirsList(): com.haseeb.quranapp.data.remote.dto.TafsirsListResponse
+
     // Fetch Audio Files (Verse by Verse) for a Chapter
     @GET("v4/recitations/{recitationId}/by_chapter/{chapterId}")
     suspend fun getRecitationByChapter(
