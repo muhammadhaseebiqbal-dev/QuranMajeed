@@ -9,8 +9,7 @@
   
   [![License](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
   [![Platform](https://img.shields.io/badge/Platform-Android-green.svg)](https://developer.android.com/about)
-  [![IzzyOnDroid](https://img.shields.io/badge/IzzyOnDroid-Available-blue.svg)](#downloads--releases)
-  [![F-Droid](https://img.shields.io/badge/F--Droid-Pending-lightgrey.svg)](#downloads--releases)
+  [![IzzyOnDroid](https://img.shields.io/badge/IzzyOnDroid-Available-blue.svg)](https://apt.izzysoft.de/fdroid/index/apk/com.haseeb.quranapp)
 </div>
 
 <br/>
@@ -51,7 +50,6 @@ Because **Quran Majeed** respects user privacy and avoids tracking, it is design
 
 ### 1. IzzyOnDroid
 You can download the latest official release directly from IzzyOnDroid.
-*(Link will be available here once approved by the Izzy repo)*
 
 <a href="https://apt.izzysoft.de/fdroid/index/apk/com.haseeb.quranapp">
   <img src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" alt="Get it on IzzyOnDroid" height="60">
