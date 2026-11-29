@@ -1,0 +1,5 @@
+• Multilingual Translations & Tafsirs: Added 70+ QuranEnc translations and Tafsirs across 11 languages with offline caching.
+• Hadith Library & Verification: Added HadeethEnc explorer (EN/UR/AR), cross-language search, and reference grade lookup.
+• GPS Prayer Times & Qibla: Offline Adhan engine with automatic GPS detection and Hijri calendar.
+• 4 Material 3 Expressive Widgets: Prayer Times, Daily Ayah (Amiri calligraphy), Daily Hadith, and Islamic Hub.
+• Multilingual Translation Audio & In-App Updater.

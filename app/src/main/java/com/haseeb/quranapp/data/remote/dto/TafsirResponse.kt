@@ -14,3 +14,19 @@ data class TafsirItemDto(
     val text: String,
     val verse_key: String
 )
+
+data class TafsirsListResponse(
+    val tafsirs: List<TafsirResourceMetaDto> = emptyList()
+)
+
+data class TafsirResourceMetaDto(
+    val id: Int = 0,
+    val name: String = "",
+    val language_name: String = "",
+    val translated_name: TranslatedNameDto? = null
+)
+
+data class TranslatedNameDto(
+    val name: String = "",
+    val language_name: String = ""
+)

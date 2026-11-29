@@ -54,8 +54,14 @@ class AudioViewModel @Inject constructor(
     private val _playWithTranslation = MutableStateFlow(userPrefs.playWithTranslation)
     val playWithTranslation: StateFlow<Boolean> = _playWithTranslation.asStateFlow()
 
+    private val _translationAudioLabel = MutableStateFlow(
+        com.haseeb.quranapp.util.TranslationAudioHelper.resolve(userPrefs).displayLabel
+    )
+    val translationAudioLabel: StateFlow<String> = _translationAudioLabel.asStateFlow()
+
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "translation_id" || key == "reciter_id") {
+        if (key == "translation_id" || key == "reciter_id" || key == "quranenc_translation_key" || key == "quranenc_translation_lang") {
+            _translationAudioLabel.value = com.haseeb.quranapp.util.TranslationAudioHelper.resolve(userPrefs).displayLabel
             val activeSurahId = _currentSurahId.value
             if (activeSurahId != null) {
                 val safeAyahIndex = if (_currentAyahIndex.value >= 0) _currentAyahIndex.value else 0
@@ -111,11 +117,15 @@ class AudioViewModel @Inject constructor(
             
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 super.onMediaItemTransition(mediaItem, reason)
-                if (p.mediaItemCount > 1) {
-                     _currentAyahIndex.value = p.currentMediaItemIndex
+                val extras = mediaItem?.mediaMetadata?.extras
+                if (extras != null && extras.containsKey("ayahIndex")) {
+                    _currentAyahIndex.value = extras.getInt("ayahIndex")
+                } else if (p.mediaItemCount > 1) {
+                    _currentAyahIndex.value = p.currentMediaItemIndex
                 }
-                mediaItem?.mediaMetadata?.extras?.getInt("ayahIndex")?.let { _currentAyahIndex.value = it }
-                mediaItem?.mediaMetadata?.extras?.getInt("surahId")?.let { _currentSurahId.value = it }
+                if (extras != null && extras.containsKey("surahId")) {
+                    _currentSurahId.value = extras.getInt("surahId")
+                }
             }
 
             override fun onEvents(p: Player, events: Player.Events) {
@@ -140,11 +150,10 @@ class AudioViewModel @Inject constructor(
     fun playSurah(surahId: Int, startAyahIndex: Int = 0, autoPlay: Boolean = true) {
         viewModelScope.launch {
             _currentSurahId.value = surahId
-            val langCode = when (userPrefs.translationId) {
-                54, 97 -> "ur.khan"
-                20, 85, 131 -> "en.walk"
-                else -> "en.walk"
-            }
+            val edition = com.haseeb.quranapp.util.TranslationAudioHelper.resolve(userPrefs)
+            val langCode = edition.identifier
+            val bitrate = edition.bitrate
+            _translationAudioLabel.value = edition.displayLabel
 
             val surahAyahCounts = intArrayOf(
                 7, 286, 200, 176, 120, 165, 206, 75, 129, 109, 123, 111, 43, 52, 99, 128, 111, 110, 98, 135,
@@ -159,13 +168,27 @@ class AudioViewModel @Inject constructor(
                 val mediaItems = mutableListOf<MediaItem>()
                 for (i in 0 until ayahCount) {
                     val globalAyahId = getGlobalAyahId(surahId, i)
-                    val metadata = MediaMetadata.Builder().setExtras(Bundle().apply { putInt("surahId", surahId); putInt("ayahIndex", i) }).setTitle("Surah  - Ayah ").setArtist("Quran Majeed").build()
+                    val metadata = MediaMetadata.Builder()
+                        .setExtras(Bundle().apply { putInt("surahId", surahId); putInt("ayahIndex", i) })
+                        .setTitle("Surah $surahId - Ayah ${i + 1}")
+                        .setArtist("Quran Majeed")
+                        .build()
                     val cachedFile = downloadManager.getCachedArabicAudio(globalAyahId)
-                    if (cachedFile != null) mediaItems.add(MediaItem.Builder().setUri(android.net.Uri.fromFile(cachedFile)).setMediaMetadata(metadata).build())
+                    if (cachedFile != null) {
+                        mediaItems.add(MediaItem.Builder().setUri(android.net.Uri.fromFile(cachedFile)).setMediaMetadata(metadata).build())
+                    }
                     if (_playWithTranslation.value) {
-                        val tMetadata = MediaMetadata.Builder().setExtras(Bundle().apply { putInt("surahId", surahId); putInt("ayahIndex", i) }).setTitle("Ayah  Translation").build()
+                        val tMetadata = MediaMetadata.Builder()
+                            .setExtras(Bundle().apply { putInt("surahId", surahId); putInt("ayahIndex", i) })
+                            .setTitle("Ayah ${i + 1} Translation")
+                            .setArtist("Quran Majeed")
+                            .build()
                         val cachedTrans = downloadManager.getCachedTranslationAudio(langCode, globalAyahId)
-                        val transUri = if (cachedTrans != null) android.net.Uri.fromFile(cachedTrans) else android.net.Uri.parse("https://cdn.islamic.network/quran/audio/192//.mp3")
+                        val transUri = if (cachedTrans != null) {
+                            android.net.Uri.fromFile(cachedTrans)
+                        } else {
+                            android.net.Uri.parse("https://cdn.islamic.network/quran/audio/$bitrate/$langCode/$globalAyahId.mp3")
+                        }
                         mediaItems.add(MediaItem.Builder().setUri(transUri).setMediaMetadata(tMetadata).build())
                     }
                 }
@@ -180,13 +203,30 @@ class AudioViewModel @Inject constructor(
                     val mediaItems = mutableListOf<MediaItem>()
                     for (i in audioFiles.indices) {
                         val globalAyahId = getGlobalAyahId(surahId, i)
-                        val metadata = MediaMetadata.Builder().setExtras(Bundle().apply { putInt("surahId", surahId); putInt("ayahIndex", i) }).setTitle("Surah  - Ayah ").setArtist("Quran Majeed").build()
-                        val fullUrl = if (audioFiles[i].url.startsWith("http")) audioFiles[i].url else if (audioFiles[i].url.startsWith("//")) "https:" + audioFiles[i].url else "https://audio.qurancdn.com/" + audioFiles[i].url
+                        val metadata = MediaMetadata.Builder()
+                            .setExtras(Bundle().apply { putInt("surahId", surahId); putInt("ayahIndex", i) })
+                            .setTitle("Surah $surahId - Ayah ${i + 1}")
+                            .setArtist("Quran Majeed")
+                            .build()
+                        val fullUrl = when {
+                            audioFiles[i].url.startsWith("http") -> audioFiles[i].url
+                            audioFiles[i].url.startsWith("//") -> "https:" + audioFiles[i].url
+                            else -> "https://audio.qurancdn.com/" + audioFiles[i].url
+                        }
                         mediaItems.add(MediaItem.Builder().setUri(fullUrl).setMediaMetadata(metadata).build())
                         if (_playWithTranslation.value) {
-                            val tMetadata = MediaMetadata.Builder().setExtras(Bundle().apply { putInt("surahId", surahId); putInt("ayahIndex", i) }).setTitle("Ayah  Translation").build()
-                            val bitrate = if (langCode == "ur.khan") "64" else "192"
-                            mediaItems.add(MediaItem.Builder().setUri("https://cdn.islamic.network/quran/audio///.mp3").setMediaMetadata(tMetadata).build())
+                            val tMetadata = MediaMetadata.Builder()
+                                .setExtras(Bundle().apply { putInt("surahId", surahId); putInt("ayahIndex", i) })
+                                .setTitle("Ayah ${i + 1} Translation")
+                                .setArtist("Quran Majeed")
+                                .build()
+                            val cachedTrans = downloadManager.getCachedTranslationAudio(langCode, globalAyahId)
+                            val transUri = if (cachedTrans != null) {
+                                android.net.Uri.fromFile(cachedTrans).toString()
+                            } else {
+                                "https://cdn.islamic.network/quran/audio/$bitrate/$langCode/$globalAyahId.mp3"
+                            }
+                            mediaItems.add(MediaItem.Builder().setUri(transUri).setMediaMetadata(tMetadata).build())
                         }
                     }
                     loadMediaItems(surahId, mediaItems, startAyahIndex, autoPlay)
@@ -219,8 +259,8 @@ class AudioViewModel @Inject constructor(
 
     private fun playFallback(surahId: Int) {
          val formattedId = String.format("%03d", surahId)
-         val url = "https://download.quranicaudio.com/quran/mishari_rashid_al_3afaasee/.mp3"
-         val metadata = MediaMetadata.Builder().setExtras(Bundle().apply { putInt("surahId", surahId) }).setTitle("Surah ").build()
+         val url = "https://download.quranicaudio.com/quran/mishari_rashid_al_3afaasee/$formattedId.mp3"
+         val metadata = MediaMetadata.Builder().setExtras(Bundle().apply { putInt("surahId", surahId) }).setTitle("Surah $surahId").build()
          val mediaItem = MediaItem.Builder().setUri(url).setMediaMetadata(metadata).build()
          player?.let { p ->
              p.setMediaItem(mediaItem)

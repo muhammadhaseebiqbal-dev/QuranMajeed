@@ -145,6 +145,7 @@ fun AudioPlayerSheet(
 
             // Play with Translation Toggle
             val playWithTranslation by viewModel.playWithTranslation.collectAsState()
+            val translationAudioLabel by viewModel.translationAudioLabel.collectAsState()
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                 shape = MaterialTheme.shapes.medium
@@ -156,7 +157,7 @@ fun AudioPlayerSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Play with Translation",
                             style = MaterialTheme.typography.titleSmall,
@@ -164,7 +165,7 @@ fun AudioPlayerSheet(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Recite translation after each Ayah",
+                            text = translationAudioLabel,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -10,26 +10,24 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mosque
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.haseeb.quranapp.data.local.entity.SurahEntity
-import com.haseeb.quranapp.data.download.SurahDownloadManager
 import com.haseeb.quranapp.data.download.DownloadStatus
-import com.haseeb.quranapp.data.download.DownloadState
+import com.haseeb.quranapp.data.download.SurahDownloadManager
+import com.haseeb.quranapp.data.local.entity.SurahEntity
 import com.haseeb.quranapp.ui.audio.AudioUtils
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -37,59 +35,44 @@ import kotlinx.coroutines.launch
 fun MainScreen(
     viewModel: HomeViewModel = hiltViewModel(),
     onSurahClick: (Int) -> Unit,
-    onJuzClick: (Int) -> Unit, 
-    onResumeClick: (surahId: Int, ayahNum: Int) -> Unit, // Add callback
-    onAskClick: () -> Unit,
+    onJuzClick: (Int) -> Unit,
+    onResumeClick: (surahId: Int, ayahNum: Int) -> Unit,
+    onPrayerTimesClick: () -> Unit = {},
+    onHadithClick: () -> Unit = {},
     onSettingsClick: () -> Unit
 ) {
     val surahs by viewModel.surahs.collectAsState()
+    val bookmarks by viewModel.bookmarks.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()
     val bookmarkedSurahId by viewModel.bookmarkedSurahId.collectAsState()
     val bookmarkedAyahNum by viewModel.bookmarkedAyahNum.collectAsState()
+    val searchQuery by viewModel.searchQuery.collectAsState()
+    val searchResults by viewModel.searchResults.collectAsState()
+    val prayerSchedule by viewModel.prayerSchedule.collectAsState()
+    val updateInfo by viewModel.appUpdateManager.updateInfo.collectAsState()
+    val updateProgress by viewModel.appUpdateManager.downloadProgress.collectAsState()
+    val updateStatus by viewModel.appUpdateManager.statusMessage.collectAsState()
 
-    // Download Manager (injected via HomeViewModel)
     val downloadManager = viewModel.downloadManager
-    val downloadStates by downloadManager.downloadStates.collectAsState()
-    
-    // Refresh bookmarks on resume
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        viewModel.refreshBookmarks()
-        // Auto-download removed
+    var showSearchBar by remember { mutableStateOf(false) }
+    var showBookmarksSheet by remember { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) {
+        viewModel.refreshBookmarks()
     }
 
-    // Tab and Pager State
     val tabs = listOf("Surah", "Juz")
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 
-    // Load Hadith (Bilingual)
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val hadith = androidx.compose.runtime.remember {
-        try {
-            val inputStream = context.assets.open("hadiths.json")
-            val size = inputStream.available()
-            val buffer = ByteArray(size)
-            inputStream.read(buffer)
-            inputStream.close()
-            val json = String(buffer, java.nio.charset.Charset.forName("UTF-8"))
-            val array = org.json.JSONArray(json)
-            val randomIndex = (0 until array.length()).random()
-            val obj = array.getJSONObject(randomIndex)
-            Triple(obj.getString("text"), obj.optString("text_ur", ""), obj.getString("source"))
-        } catch (e: Exception) {
-            Triple("Be kind to your parents.", "اپنے والدین سے حسن سلوک کرو۔", "Quran 17:23")
-        }
-    }
-
     Scaffold(
         floatingActionButton = {
-            val audioVm = com.haseeb.quranapp.ui.audio.AudioUtils.getViewModel()
+            val audioVm = AudioUtils.getViewModel()
             val isGlobalPlaying by audioVm.isPlaying.collectAsState()
             val activeSurahId by audioVm.currentSurahId.collectAsState()
             val currentAyahIndex by audioVm.currentAyahIndex.collectAsState()
-            
+
             if (activeSurahId != null) {
                 ExtendedFloatingActionButton(
                     onClick = { onResumeClick(activeSurahId!!, currentAyahIndex + 1) },
@@ -98,7 +81,7 @@ fun MainScreen(
                     icon = {
                         IconButton(onClick = { audioVm.togglePlayPause() }, modifier = Modifier.size(32.dp)) {
                             Icon(
-                                if (isGlobalPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, 
+                                if (isGlobalPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (isGlobalPlaying) "Pause" else "Play",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -116,8 +99,22 @@ fun MainScreen(
                 TopAppBar(
                     title = { Text("Quran Majeed", fontWeight = FontWeight.Bold) },
                     actions = {
+                        IconButton(onClick = {
+                            showSearchBar = !showSearchBar
+                            if (!showSearchBar) viewModel.onSearchQueryChange("")
+                        }) {
+                            Icon(
+                                if (showSearchBar) Icons.Rounded.Close else Icons.Rounded.Search,
+                                contentDescription = "Search"
+                            )
+                        }
+                        if (bookmarks.isNotEmpty()) {
+                            IconButton(onClick = { showBookmarksSheet = true }) {
+                                Icon(Icons.Rounded.Bookmarks, contentDescription = "Bookmarks")
+                            }
+                        }
                         IconButton(onClick = onSettingsClick) {
-                            Icon(androidx.compose.material.icons.Icons.Filled.Settings, contentDescription = "Settings")
+                            Icon(Icons.Filled.Settings, contentDescription = "Settings")
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -126,50 +123,187 @@ fun MainScreen(
                     )
                 )
 
-                // Resume Reading Button
-                if (bookmarkedSurahId != -1 && bookmarkedAyahNum != -1) {
-                    val surahName = surahs.find { it.id == bookmarkedSurahId }?.nameSimple ?: "Surah $bookmarkedSurahId"
-                    Card(
+                if (showSearchBar) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { viewModel.onSearchQueryChange(it) },
+                        placeholder = { Text("Search Surahs or Ayahs...") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .clickable { onResumeClick(bookmarkedSurahId, bookmarkedAyahNum) },
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+                    )
+                } else {
+                    // Prayer & Hadith Expressive Quick Strip
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp).fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Card(
+                            onClick = onPrayerTimesClick,
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                            modifier = Modifier.weight(1.25f)
                         ) {
-                            Column {
-                                Text("Resume Reading", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
-                                Text("$surahName - Ayah $bookmarkedAyahNum", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Mosque,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        "${prayerSchedule.nextPrayerName} • ${prayerSchedule.nextPrayerTime}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "${prayerSchedule.countdownText} • ${prayerSchedule.cityName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                            Icon(Icons.Default.PlayArrow, contentDescription = "Resume", tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                        }
+
+                        Card(
+                            onClick = onHadithClick,
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                            modifier = Modifier.weight(0.95f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AutoStories,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        "Hadith",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "HadeethEnc",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Resume Reading Button
+                    if (bookmarkedSurahId != -1 && bookmarkedAyahNum != -1) {
+                        val surahName = surahs.find { it.id == bookmarkedSurahId }?.nameSimple ?: "Surah $bookmarkedSurahId"
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .clickable { onResumeClick(bookmarkedSurahId, bookmarkedAyahNum) },
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text("Resume Reading", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                                    Text("$surahName - Ayah $bookmarkedAyahNum", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                                }
+                                Icon(Icons.Default.PlayArrow, contentDescription = "Resume", tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                            }
                         }
                     }
                 }
 
-                TabRow(selectedTabIndex = pagerState.currentPage) {
-                    tabs.forEachIndexed { index, title ->
-                        Tab(
-                            selected = pagerState.currentPage == index,
-                            onClick = { 
-                                coroutineScope.launch {
-                                    pagerState.animateScrollToPage(index)
-                                }
-                            },
-                            text = { Text(title) }
-                        )
+                if (!showSearchBar || searchQuery.isBlank()) {
+                    TabRow(selectedTabIndex = pagerState.currentPage) {
+                        tabs.forEachIndexed { index, title ->
+                            Tab(
+                                selected = pagerState.currentPage == index,
+                                onClick = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(index)
+                                    }
+                                },
+                                text = { Text(title) }
+                            )
+                        }
                     }
                 }
             }
         }
     ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (isLoading && surahs.isEmpty()) {
+            if (showSearchBar && searchQuery.isNotBlank()) {
+                val filteredSurahs = surahs.filter {
+                    it.nameSimple.contains(searchQuery, ignoreCase = true) ||
+                        it.nameArabic.contains(searchQuery) ||
+                        it.id.toString() == searchQuery.trim()
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (filteredSurahs.isNotEmpty()) {
+                        item {
+                            Text("Surahs", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                        items(filteredSurahs, key = { "s_${it.id}" }) { surah ->
+                            SurahItem(surah = surah, onClick = { onSurahClick(surah.id) }, downloadManager = downloadManager)
+                        }
+                    }
+                    if (searchResults.isNotEmpty()) {
+                        item {
+                            Spacer(Modifier.height(8.dp))
+                            Text("Ayah Matches (${searchResults.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                        items(searchResults, key = { "a_${it.id}" }) { ayah ->
+                            val sName = surahs.find { it.id == ayah.surahId }?.nameSimple ?: "Surah ${ayah.surahId}"
+                            Card(
+                                onClick = { onResumeClick(ayah.surahId, ayah.ayahNumber) },
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Text("$sName • ${ayah.surahId}:${ayah.ayahNumber}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(ayah.textUthmani, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    if (!ayah.textTranslation.isNullOrBlank()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(ayah.textTranslation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (isLoading && surahs.isEmpty()) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            } else if (error != null) {
+            } else if (error != null && surahs.isEmpty()) {
                 Text(
                     text = error ?: "Unknown error",
                     color = MaterialTheme.colorScheme.error,
@@ -181,16 +315,12 @@ fun MainScreen(
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
                     if (page == 0) {
-                        // Surah List
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                        items(
-                                items = surahs,
-                                key = { it.id }
-                            ) { surah ->
+                            items(items = surahs, key = { it.id }) { surah ->
                                 SurahItem(
                                     surah = surah,
                                     onClick = { onSurahClick(surah.id) },
@@ -199,7 +329,6 @@ fun MainScreen(
                             }
                         }
                     } else {
-                        // Juz List (1 to 30)
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(16.dp),
@@ -218,6 +347,47 @@ fun MainScreen(
                 }
             }
         }
+    }
+
+    if (showBookmarksSheet) {
+        ModalBottomSheet(onDismissRequest = { showBookmarksSheet = false }) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp).padding(bottom = 24.dp)) {
+                Text("Saved Bookmarks", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 360.dp)) {
+                    items(bookmarks, key = { it.id }) { bm ->
+                        Card(
+                            onClick = {
+                                showBookmarksSheet = false
+                                onResumeClick(bm.surahId, bm.ayahNumber)
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("${bm.surahName} • Ayah ${bm.ayahNumber}", fontWeight = FontWeight.SemiBold)
+                                Icon(Icons.Default.PlayArrow, contentDescription = "Open")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val availableUpdate = updateInfo
+    if (availableUpdate != null && availableUpdate.isUpdateAvailable) {
+        com.haseeb.quranapp.ui.components.UpdateDialog(
+            info = availableUpdate,
+            downloadProgress = updateProgress,
+            statusMessage = updateStatus,
+            onUpdateClick = { viewModel.startAppUpdate(availableUpdate) },
+            onDismiss = { viewModel.appUpdateManager.dismissUpdateDialog() }
+        )
     }
 }
 
@@ -281,15 +451,11 @@ fun JuzItem(juzId: Int, onClick: () -> Unit, downloadManager: SurahDownloadManag
                 )
             }
 
-            // Arabic Name
             Text(
                 text = juzArabicNames.getOrElse(juzId - 1) { "" },
                 style = MaterialTheme.typography.headlineSmall,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Default,
                 color = MaterialTheme.colorScheme.primary
             )
-            
-            // Download Button would require mapping Juz to Surahs, so we skip for Juz
         }
     }
 }
@@ -302,7 +468,7 @@ fun SurahItem(surah: SurahEntity, onClick: () -> Unit, downloadManager: SurahDow
         emptyMap()
     }
     val state = downloadStates[surah.id]
-    
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -316,7 +482,6 @@ fun SurahItem(surah: SurahEntity, onClick: () -> Unit, downloadManager: SurahDow
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Number Circle
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -330,10 +495,9 @@ fun SurahItem(surah: SurahEntity, onClick: () -> Unit, downloadManager: SurahDow
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
-            
+
             Spacer(modifier = Modifier.width(16.dp))
 
-            // English Name & Verses
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = surah.nameSimple,
@@ -347,17 +511,14 @@ fun SurahItem(surah: SurahEntity, onClick: () -> Unit, downloadManager: SurahDow
                 )
             }
 
-            // Arabic Name
             Text(
                 text = surah.nameArabic,
                 style = MaterialTheme.typography.headlineSmall,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Default,
                 color = MaterialTheme.colorScheme.primary
             )
-            
+
             Spacer(modifier = Modifier.width(4.dp))
-            
-            // Download Button / Progress / Checkmark
+
             if (downloadManager != null) {
                 Box(
                     contentAlignment = Alignment.Center,
